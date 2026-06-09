@@ -13,6 +13,30 @@ from .models import OrderStatus, TimeSlot, TIME_SLOT_LABELS
 
 Base.metadata.create_all(bind=engine)
 
+
+def _migrate_database():
+    from sqlalchemy import text, inspect
+    inspector = inspect(engine)
+    
+    with engine.connect() as conn:
+        if 'cake_orders' in inspector.get_table_names():
+            columns = [col['name'] for col in inspector.get_columns('cake_orders')]
+            
+            if 'inscription_text' not in columns:
+                conn.execute(text("ALTER TABLE cake_orders ADD COLUMN inscription_text VARCHAR(200) DEFAULT ''"))
+            if 'inscription_color' not in columns:
+                conn.execute(text("ALTER TABLE cake_orders ADD COLUMN inscription_color VARCHAR(20) DEFAULT ''"))
+            if 'inscription_position' not in columns:
+                conn.execute(text("ALTER TABLE cake_orders ADD COLUMN inscription_position VARCHAR(100) DEFAULT ''"))
+            if 'pickup_slot' not in columns:
+                conn.execute(text("ALTER TABLE cake_orders ADD COLUMN pickup_slot VARCHAR(20)"))
+                conn.execute(text("CREATE INDEX ix_cake_orders_pickup_slot ON cake_orders(pickup_slot)"))
+            
+            conn.commit()
+
+
+_migrate_database()
+
 app = FastAPI(
     title="私房烘焙坊蛋糕订单台账 API",
     description="私房烘焙坊情人节蛋糕订单管理系统 - 支持订单录入、状态流转、超时提醒、裱字样板、产能管控",
@@ -22,7 +46,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )

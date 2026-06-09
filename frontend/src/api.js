@@ -180,3 +180,22 @@ export const timeSlotLabels = {
   afternoon: '午档',
   evening: '晚档',
 };
+
+export const colorPresets = [
+  { name: '粉色', value: '#FF69B4' },
+  { name: '玫红色', value: '#FF1493' },
+  { name: '红色', value: '#DC143C' },
+  { name: '深红色', value: '#8B0000' },
+  { name: '白色', value: '#FFFFFF' },
+  { name: '黑色', value: '#000000' },
+  { name: '金色', value: '#FFD700' },
+  { name: '银色', value: '#C0C0C0' },
+  { name: '紫色', value: '#9932CC' },
+  { name: '蓝色', value: '#4169E1' },
+  { name: '绿色', value: '#228B22' },
+  { name: '橙色', value: '#FF8C00' },
+  { name: '黄色', value: '#FFD700' },
+  { name: '咖啡色', value: '#8B4513' },
+  { name: '抹茶绿', value: '#9ACD32' },
+  { name: '蒂芙尼蓝', value: '#0ABAB5' },
+];

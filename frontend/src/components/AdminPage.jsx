@@ -7,6 +7,7 @@ import {
   getWeekCapacity,
   setSlotCapacity,
   timeSlotLabels,
+  colorPresets,
 } from '../api';
 
 export default function AdminPage() {
@@ -16,6 +17,7 @@ export default function AdminPage() {
   const [weekStart, setWeekStart] = useState('');
   const [editingTemplate, setEditingTemplate] = useState(null);
   const [showTemplateForm, setShowTemplateForm] = useState(false);
+  const [showColorPicker, setShowColorPicker] = useState(false);
   const [templateForm, setTemplateForm] = useState({
     name: '',
     inscription_text: '',
@@ -349,12 +351,42 @@ export default function AdminPage() {
               </div>
               <div className="form-group">
                 <label>裱字色号</label>
-                <input
-                  type="text"
-                  value={templateForm.inscription_color}
-                  onChange={(e) => setTemplateForm({ ...templateForm, inscription_color: e.target.value })}
-                  placeholder="如：#FF69B4"
-                />
+                <div className="color-select-wrapper">
+                  <div
+                    className="color-select-trigger"
+                    onClick={() => setShowColorPicker(!showColorPicker)}
+                  >
+                    <span
+                      className="color-dot"
+                      style={{ backgroundColor: templateForm.inscription_color?.startsWith('#') ? templateForm.inscription_color : '#e5e7eb' }}
+                    ></span>
+                    <span className="color-select-value">
+                      {templateForm.inscription_color || '请选择颜色'}
+                    </span>
+                    <span className="color-select-arrow">▼</span>
+                  </div>
+                  {showColorPicker && (
+                    <div className="color-dropdown">
+                      {colorPresets.map((color) => (
+                        <div
+                          key={color.value}
+                          className={`color-option ${templateForm.inscription_color === color.value ? 'selected' : ''}`}
+                          onClick={() => {
+                            setTemplateForm({ ...templateForm, inscription_color: color.value });
+                            setShowColorPicker(false);
+                          }}
+                        >
+                          <span
+                            className="color-dot"
+                            style={{ backgroundColor: color.value }}
+                          ></span>
+                          <span className="color-option-name">{color.name}</span>
+                          <span className="color-option-value">{color.value}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
             <div className="form-row">

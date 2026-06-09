@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { createOrder, getDecorationTemplates } from '../api';
+import { createOrder, getDecorationTemplates, colorPresets } from '../api';
 
 export default function OrderFormModal({ isOpen, onClose, onSuccess }) {
   const [form, setForm] = useState({
@@ -22,6 +22,7 @@ export default function OrderFormModal({ isOpen, onClose, onSuccess }) {
   const [selectedTemplate, setSelectedTemplate] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [showColorPicker, setShowColorPicker] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -63,27 +64,47 @@ export default function OrderFormModal({ isOpen, onClose, onSuccess }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
-    if (!form.customer_name || !form.customer_phone || !form.pickup_date || form.total_price <= 0) {
-      setErrorMsg('请填写完整订单信息');
+    if (!form.customer_name?.trim()) {
+      setErrorMsg('请填写客户姓名');
+      return;
+    }
+    if (!form.customer_phone?.trim()) {
+      setErrorMsg('请填写联系电话');
+      return;
+    }
+    if (!form.pickup_date) {
+      setErrorMsg('请选择取货日期');
+      return;
+    }
+    const totalPrice = parseFloat(form.total_price);
+    if (isNaN(totalPrice) || totalPrice <= 0) {
+      setErrorMsg('请填写有效的订单总价');
       return;
     }
     setLoading(true);
     try {
+      const pickupDate = new Date(form.pickup_date);
+      if (isNaN(pickupDate.getTime())) {
+        throw new Error('取货日期格式不正确');
+      }
       await createOrder({
         ...form,
         deposit: parseFloat(form.deposit) || 0,
-        total_price: parseFloat(form.total_price) || 0,
-        pickup_date: new Date(form.pickup_date).toISOString(),
+        total_price: totalPrice,
+        pickup_date: pickupDate.toISOString(),
       });
       onSuccess?.();
       onClose();
       resetForm();
     } catch (err) {
+      console.error('创建订单失败:', err);
       if (err.conflict) {
         const c = err.conflict;
-        setErrorMsg(`${c.detail}\n已满档位：${c.full_slots.join('、')}\n空余档位：${c.available_slots.join('、')}`);
+        setErrorMsg(`${c.detail}\n已满档位：${c.full_slots?.join('、') || ''}\n空余档位：${c.available_slots?.join('、') || ''}`);
+      } else if (err.message === 'Failed to fetch') {
+        setErrorMsg('网络连接失败，请检查后端服务是否启动');
       } else {
-        setErrorMsg(err.message);
+        setErrorMsg(err.message || '创建订单失败，请重试');
       }
     } finally {
       setLoading(false);
@@ -258,13 +279,42 @@ export default function OrderFormModal({ isOpen, onClose, onSuccess }) {
             </div>
             <div className="form-group">
               <label>裱字色号</label>
-              <input
-                type="text"
-                name="inscription_color"
-                value={form.inscription_color}
-                onChange={handleChange}
-                placeholder="如：#FF69B4、粉色、红色"
-              />
+              <div className="color-select-wrapper">
+                <div
+                  className="color-select-trigger"
+                  onClick={() => setShowColorPicker(!showColorPicker)}
+                >
+                  <span
+                    className="color-dot"
+                    style={{ backgroundColor: form.inscription_color?.startsWith('#') ? form.inscription_color : '#e5e7eb' }}
+                  ></span>
+                  <span className="color-select-value">
+                    {form.inscription_color || '请选择颜色'}
+                  </span>
+                  <span className="color-select-arrow">▼</span>
+                </div>
+                {showColorPicker && (
+                  <div className="color-dropdown">
+                    {colorPresets.map((color) => (
+                      <div
+                        key={color.value}
+                        className={`color-option ${form.inscription_color === color.value ? 'selected' : ''}`}
+                        onClick={() => {
+                          setForm((prev) => ({ ...prev, inscription_color: color.value }));
+                          setShowColorPicker(false);
+                        }}
+                      >
+                        <span
+                          className="color-dot"
+                          style={{ backgroundColor: color.value }}
+                        ></span>
+                        <span className="color-option-name">{color.name}</span>
+                        <span className="color-option-value">{color.value}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
