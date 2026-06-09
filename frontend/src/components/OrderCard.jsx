@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { statusLabels, statusFlow, statusActionLabels } from '../api';
 
 export default function OrderCard({ order, onStatusChange, isOverdue = false, overdueHours = 0 }) {
@@ -12,6 +11,8 @@ export default function OrderCard({ order, onStatusChange, isOverdue = false, ov
       day: '2-digit',
     });
   };
+
+  const hasInscription = order.inscription_text || order.inscription_color || order.inscription_position;
 
   return (
     <div className={`order-card ${isOverdue ? 'overdue' : ''}`}>
@@ -66,6 +67,34 @@ export default function OrderCard({ order, onStatusChange, isOverdue = false, ov
           <div className="detail-value">¥{order.balance}</div>
         </div>
       </div>
+
+      {hasInscription && (
+        <div className="inscription-box">
+          <div className="inscription-title">✏️ 裱字信息</div>
+          <div className="inscription-row">
+            {order.inscription_text && (
+              <span className="inscription-item">
+                <strong>正文：</strong>{order.inscription_text}
+              </span>
+            )}
+            {order.inscription_color && (
+              <span className="inscription-item">
+                <strong>色号：</strong>
+                <span
+                  className="color-dot"
+                  style={{ backgroundColor: order.inscription_color.startsWith('#') ? order.inscription_color : '#f472b6' }}
+                ></span>
+                {order.inscription_color}
+              </span>
+            )}
+            {order.inscription_position && (
+              <span className="inscription-item">
+                <strong>位置：</strong>{order.inscription_position}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {order.greeting_message && (
         <div className="greeting-box">

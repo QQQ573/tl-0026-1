@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { createOrder } from '../api';
+import { useState, useEffect } from 'react';
+import { createOrder, getDecorationTemplates } from '../api';
 
 export default function OrderFormModal({ isOpen, onClose, onSuccess }) {
   const [form, setForm] = useState({
@@ -14,18 +14,57 @@ export default function OrderFormModal({ isOpen, onClose, onSuccess }) {
     total_price: 0,
     greeting_message: '',
     special_notes: '',
+    inscription_text: '',
+    inscription_color: '',
+    inscription_position: '',
   });
+  const [templates, setTemplates] = useState([]);
+  const [selectedTemplate, setSelectedTemplate] = useState('');
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      loadTemplates();
+      setErrorMsg('');
+    }
+  }, [isOpen]);
+
+  const loadTemplates = async () => {
+    try {
+      const data = await getDecorationTemplates(true);
+      setTemplates(data);
+    } catch (err) {
+      console.error(err);
+    }
+  };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
     setForm((prev) => ({ ...prev, [name]: value }));
   };
 
+  const handleTemplateChange = (e) => {
+    const templateId = e.target.value;
+    setSelectedTemplate(templateId);
+    if (templateId) {
+      const template = templates.find((t) => t.id === parseInt(templateId));
+      if (template) {
+        setForm((prev) => ({
+          ...prev,
+          inscription_text: template.inscription_text || prev.inscription_text,
+          inscription_color: template.inscription_color || prev.inscription_color,
+          inscription_position: template.inscription_position || prev.inscription_position,
+        }));
+      }
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setErrorMsg('');
     if (!form.customer_name || !form.customer_phone || !form.pickup_date || form.total_price <= 0) {
-      alert('请填写完整订单信息');
+      setErrorMsg('请填写完整订单信息');
       return;
     }
     setLoading(true);
@@ -38,24 +77,37 @@ export default function OrderFormModal({ isOpen, onClose, onSuccess }) {
       });
       onSuccess?.();
       onClose();
-      setForm({
-        customer_name: '',
-        customer_phone: '',
-        cake_size: '6寸',
-        cake_flavor: '巧克力',
-        cake_shape: '圆形',
-        pickup_date: '',
-        pickup_time_slot: '上午 10:00-12:00',
-        deposit: 0,
-        total_price: 0,
-        greeting_message: '',
-        special_notes: '',
-      });
+      resetForm();
     } catch (err) {
-      alert(err.message);
+      if (err.conflict) {
+        const c = err.conflict;
+        setErrorMsg(`${c.detail}\n已满档位：${c.full_slots.join('、')}\n空余档位：${c.available_slots.join('、')}`);
+      } else {
+        setErrorMsg(err.message);
+      }
     } finally {
       setLoading(false);
     }
+  };
+
+  const resetForm = () => {
+    setForm({
+      customer_name: '',
+      customer_phone: '',
+      cake_size: '6寸',
+      cake_flavor: '巧克力',
+      cake_shape: '圆形',
+      pickup_date: '',
+      pickup_time_slot: '上午 10:00-12:00',
+      deposit: 0,
+      total_price: 0,
+      greeting_message: '',
+      special_notes: '',
+      inscription_text: '',
+      inscription_color: '',
+      inscription_position: '',
+    });
+    setSelectedTemplate('');
   };
 
   if (!isOpen) return null;
@@ -64,6 +116,13 @@ export default function OrderFormModal({ isOpen, onClose, onSuccess }) {
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h2>📝 新建蛋糕订单</h2>
+        {errorMsg && (
+          <div className="error-alert">
+            {errorMsg.split('\n').map((line, i) => (
+              <div key={i}>{line}</div>
+            ))}
+          </div>
+        )}
         <form onSubmit={handleSubmit}>
           <div className="form-row">
             <div className="form-group">
@@ -173,6 +232,50 @@ export default function OrderFormModal({ isOpen, onClose, onSuccess }) {
               onChange={handleChange}
               min="0"
               step="0.01"
+            />
+          </div>
+
+          <div className="form-group">
+            <label>🎨 裱字样板</label>
+            <select value={selectedTemplate} onChange={handleTemplateChange}>
+              <option value="">-- 选择样板（可选）--</option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="form-row">
+            <div className="form-group">
+              <label>裱字正文</label>
+              <input
+                type="text"
+                name="inscription_text"
+                value={form.inscription_text}
+                onChange={handleChange}
+                placeholder="如：生日快乐、情人节快乐"
+              />
+            </div>
+            <div className="form-group">
+              <label>裱字色号</label>
+              <input
+                type="text"
+                name="inscription_color"
+                value={form.inscription_color}
+                onChange={handleChange}
+                placeholder="如：#FF69B4、粉色、红色"
+              />
+            </div>
+          </div>
+
+          <div className="form-group">
+            <label>裱字摆放方位</label>
+            <input
+              type="text"
+              name="inscription_position"
+              value={form.inscription_position}
+              onChange={handleChange}
+              placeholder="如：居中、左上角、右下角"
             />
           </div>
 

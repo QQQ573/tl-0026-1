@@ -9,14 +9,14 @@ import csv
 
 from .database import engine, get_db, Base
 from . import models, schemas, crud
-from .models import OrderStatus
+from .models import OrderStatus, TimeSlot, TIME_SLOT_LABELS
 
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
     title="私房烘焙坊蛋糕订单台账 API",
-    description="私房烘焙坊情人节蛋糕订单管理系统 - 支持订单录入、状态流转、超时提醒、批量导出",
-    version="1.0.0",
+    description="私房烘焙坊情人节蛋糕订单管理系统 - 支持订单录入、状态流转、超时提醒、裱字样板、产能管控",
+    version="2.0.0",
 )
 
 app.add_middleware(
@@ -32,14 +32,17 @@ app.add_middleware(
 def root():
     return {
         "name": "私房烘焙坊蛋糕订单台账 API",
-        "version": "1.0.0",
+        "version": "2.0.0",
         "docs": "/docs",
     }
 
 
 @app.post("/orders/", response_model=schemas.OrderResponse, status_code=201)
 def create_order(order: schemas.OrderCreate, db: Session = Depends(get_db)):
-    return crud.create_order(db=db, order=order)
+    db_order, conflict = crud.check_capacity_and_create_order(db=db, order=order)
+    if conflict:
+        raise HTTPException(status_code=409, detail=conflict)
+    return db_order
 
 
 @app.get("/orders/", response_model=List[schemas.OrderResponse])
@@ -116,7 +119,8 @@ def export_decoration_list(target_date: Optional[date] = None, db: Session = Dep
     writer = csv.writer(output)
     writer.writerow([
         "订单ID", "客户姓名", "联系电话", "蛋糕尺寸", "蛋糕口味", "蛋糕形状",
-        "取货日期", "取货时段", "贺卡赠言", "特殊备注", "订单状态"
+        "取货日期", "取货时段", "贺卡赠言", "特殊备注", "订单状态",
+        "裱字正文", "裱字色号", "裱字位置"
     ])
     for order in orders:
         writer.writerow([
@@ -131,6 +135,9 @@ def export_decoration_list(target_date: Optional[date] = None, db: Session = Dep
             order.greeting_message,
             order.special_notes,
             order.status.value,
+            order.inscription_text,
+            order.inscription_color,
+            order.inscription_position,
         ])
     
     output.seek(0)
@@ -174,4 +181,101 @@ def get_stats_summary(db: Session = Depends(get_db)):
         "chilling": chilling,
         "ready_for_pickup": ready,
         "overdue_count": len(overdue_list),
+    }
+
+
+@app.get("/decoration-templates/", response_model=List[schemas.DecorationTemplateResponse])
+def list_decoration_templates(
+    only_active: bool = True,
+    skip: int = 0,
+    limit: int = 50,
+    db: Session = Depends(get_db),
+):
+    return crud.get_decoration_templates(db, only_active=only_active, skip=skip, limit=limit)
+
+
+@app.get("/decoration-templates/{template_id}", response_model=schemas.DecorationTemplateResponse)
+def get_decoration_template(template_id: int, db: Session = Depends(get_db)):
+    template = crud.get_decoration_template(db, template_id=template_id)
+    if template is None:
+        raise HTTPException(status_code=404, detail="裱字样板不存在")
+    return template
+
+
+@app.post("/decoration-templates/", response_model=schemas.DecorationTemplateResponse, status_code=201)
+def create_decoration_template(
+    template: schemas.DecorationTemplateCreate, db: Session = Depends(get_db)
+):
+    templates = crud.get_decoration_templates(db, only_active=False, limit=100)
+    if len(templates) >= 12:
+        raise HTTPException(status_code=400, detail="裱字样板最多只能创建 12 条")
+    return crud.create_decoration_template(db, template=template)
+
+
+@app.patch("/decoration-templates/{template_id}", response_model=schemas.DecorationTemplateResponse)
+def update_decoration_template(
+    template_id: int,
+    template_update: schemas.DecorationTemplateUpdate,
+    db: Session = Depends(get_db),
+):
+    template = crud.update_decoration_template(db, template_id=template_id, template_update=template_update)
+    if template is None:
+        raise HTTPException(status_code=404, detail="裱字样板不存在")
+    return template
+
+
+@app.delete("/decoration-templates/{template_id}", status_code=204)
+def delete_decoration_template(template_id: int, db: Session = Depends(get_db)):
+    success = crud.delete_decoration_template(db, template_id=template_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="裱字样板不存在")
+    return None
+
+
+@app.get("/capacity/day", response_model=schemas.DayCapacityResponse)
+def get_day_capacity(target_date: Optional[date] = None, db: Session = Depends(get_db)):
+    if target_date is None:
+        target_date = date.today()
+    return crud.get_day_capacity(db, target_date=target_date)
+
+
+@app.get("/capacity/week", response_model=schemas.WeekCapacityResponse)
+def get_week_capacity(start_date: Optional[date] = None, db: Session = Depends(get_db)):
+    return crud.get_week_capacity(db, start_date=start_date)
+
+
+@app.put("/capacity/day/slot", response_model=schemas.DailyCapacityResponse)
+def set_slot_capacity(
+    target_date: date,
+    slot: TimeSlot,
+    max_orders: int = Query(..., ge=0, le=50),
+    db: Session = Depends(get_db),
+):
+    capacity = crud.upsert_daily_capacity(
+        db, target_date=target_date, slot=slot, max_orders=max_orders
+    )
+    return capacity
+
+
+@app.post("/capacity/batch", response_model=List[schemas.DailyCapacityResponse])
+def batch_set_capacity(
+    capacities: List[schemas.DailyCapacityCreate],
+    db: Session = Depends(get_db),
+):
+    result = []
+    for cap in capacities:
+        result.append(crud.upsert_daily_capacity(
+            db, target_date=cap.date, slot=cap.slot, max_orders=cap.max_orders
+        ))
+    return result
+
+
+@app.get("/capacity/slots")
+def get_slot_info():
+    return {
+        "slots": [
+            {"key": slot.value, "label": TIME_SLOT_LABELS[slot.value]}
+            for slot in [TimeSlot.MORNING, TimeSlot.AFTERNOON, TimeSlot.EVENING]
+        ],
+        "default_max_orders": crud.DEFAULT_MAX_ORDERS_PER_SLOT,
     }
