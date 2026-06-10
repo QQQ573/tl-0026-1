@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, Text, Enum, Date, UniqueConstraint
+from sqlalchemy import Column, Integer, String, Float, DateTime, Text, Enum, Date, UniqueConstraint, ForeignKey
 from datetime import datetime
 import enum
 from .database import Base
@@ -18,6 +18,19 @@ class TimeSlot(str, enum.Enum):
     MORNING = "morning"
     AFTERNOON = "afternoon"
     EVENING = "evening"
+
+
+class PaymentMethod(str, enum.Enum):
+    CASH = "cash"
+    WECHAT = "wechat"
+    ALIPAY = "alipay"
+
+
+PAYMENT_METHOD_LABELS = {
+    "cash": "现金",
+    "wechat": "微信",
+    "alipay": "支付宝",
+}
 
 
 TIME_SLOT_LABELS = {
@@ -78,3 +91,14 @@ class DailyCapacity(Base):
     max_orders = Column(Integer, default=3)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PaymentRecord(Base):
+    __tablename__ = "payment_records"
+
+    id = Column(Integer, primary_key=True, index=True)
+    order_id = Column(Integer, ForeignKey("cake_orders.id"), nullable=False, index=True)
+    amount = Column(Float, nullable=False)
+    method = Column(Enum(PaymentMethod), nullable=False)
+    note = Column(Text, default="")
+    paid_at = Column(DateTime, default=datetime.utcnow)

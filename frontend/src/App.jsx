@@ -133,6 +133,14 @@ function App() {
                 <h3>{stats.overdue_count}</h3>
                 <p>店长提醒</p>
               </div>
+              <div className={`stat-card ${stats.pending_balance_orders > 0 ? 'payment-alert' : ''}`}>
+                <h3>{stats.pending_balance_orders}</h3>
+                <p>待收尾款单数</p>
+              </div>
+              <div className={`stat-card ${stats.total_pending_balance > 0 ? 'payment-alert' : ''}`}>
+                <h3>¥{stats.total_pending_balance?.toFixed(2) || '0.00'}</h3>
+                <p>未结清金额合计</p>
+              </div>
             </div>
           )}
 
@@ -195,6 +203,7 @@ function App() {
                   isOverdue={activeTab === 'overdue'}
                   overdueHours={order.overdue_hours || 0}
                   onStatusChange={handleStatusChange}
+                  onPaymentAdded={() => { fetchOrders(); fetchStats(); }}
                 />
               ))
             )}

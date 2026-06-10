@@ -40,7 +40,10 @@ export const updateOrderStatus = async (id, status) => {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ status }),
   });
-  if (!res.ok) throw new Error('更新状态失败');
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.detail || '更新状态失败');
+  }
   return res.json();
 };
 
@@ -199,3 +202,34 @@ export const colorPresets = [
   { name: '抹茶绿', value: '#9ACD32' },
   { name: '蒂芙尼蓝', value: '#0ABAB5' },
 ];
+
+export const paymentMethodLabels = {
+  cash: '现金',
+  wechat: '微信',
+  alipay: '支付宝',
+};
+
+export const getOrderPayments = async (orderId) => {
+  const res = await fetch(`${API_BASE}/orders/${orderId}/payments`);
+  if (!res.ok) throw new Error('获取收款记录失败');
+  return res.json();
+};
+
+export const addPayment = async (orderId, payment) => {
+  const res = await fetch(`${API_BASE}/orders/${orderId}/payments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payment),
+  });
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.detail || '录入收款失败');
+  }
+  return res.json();
+};
+
+export const getPaymentSummary = async () => {
+  const res = await fetch(`${API_BASE}/stats/payment-summary`);
+  if (!res.ok) throw new Error('获取收款统计失败');
+  return res.json();
+};

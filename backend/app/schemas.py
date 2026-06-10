@@ -1,7 +1,7 @@
 from pydantic import BaseModel, Field
 from datetime import datetime, date
 from typing import Optional, List
-from .models import OrderStatus, TimeSlot
+from .models import OrderStatus, TimeSlot, PaymentMethod
 
 
 class OrderBase(BaseModel):
@@ -146,3 +146,26 @@ class WeekCapacityResponse(BaseModel):
     week_start: str
     week_end: str
     days: List[DayCapacityResponse]
+
+
+class PaymentCreate(BaseModel):
+    amount: float = Field(..., gt=0)
+    method: PaymentMethod
+    note: Optional[str] = ""
+
+
+class PaymentResponse(BaseModel):
+    id: int
+    order_id: int
+    amount: float
+    method: PaymentMethod
+    note: str
+    paid_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class PaymentSummaryResponse(BaseModel):
+    pending_balance_orders: int
+    total_pending_balance: float

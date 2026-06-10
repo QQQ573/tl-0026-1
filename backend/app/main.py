@@ -9,7 +9,7 @@ import csv
 
 from .database import engine, get_db, Base
 from . import models, schemas, crud
-from .models import OrderStatus, TimeSlot, TIME_SLOT_LABELS
+from .models import OrderStatus, TimeSlot, TIME_SLOT_LABELS, PaymentMethod, PAYMENT_METHOD_LABELS
 
 Base.metadata.create_all(bind=engine)
 
@@ -39,8 +39,8 @@ _migrate_database()
 
 app = FastAPI(
     title="私房烘焙坊蛋糕订单台账 API",
-    description="私房烘焙坊情人节蛋糕订单管理系统 - 支持订单录入、状态流转、超时提醒、裱字样板、产能管控",
-    version="2.0.0",
+    description="私房烘焙坊情人节蛋糕订单管理系统 - 支持订单录入、状态流转、超时提醒、裱字样板、产能管控、分期收款",
+    version="3.0.0",
 )
 
 app.add_middleware(
@@ -56,7 +56,7 @@ app.add_middleware(
 def root():
     return {
         "name": "私房烘焙坊蛋糕订单台账 API",
-        "version": "2.0.0",
+        "version": "3.0.0",
         "docs": "/docs",
     }
 
@@ -107,9 +107,15 @@ def update_order(
 def update_order_status(
     order_id: int, status_update: schemas.OrderStatusUpdate, db: Session = Depends(get_db)
 ):
-    db_order = crud.update_order_status(db, order_id=order_id, status=status_update.status)
+    db_order = crud.get_order(db, order_id=order_id)
     if db_order is None:
         raise HTTPException(status_code=404, detail="订单不存在")
+    if status_update.status == OrderStatus.PICKED_UP and db_order.balance > 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"尾款未结清，无法标记已取货。未结金额：¥{db_order.balance:.2f}"
+        )
+    db_order = crud.update_order_status(db, order_id=order_id, status=status_update.status)
     return db_order
 
 
@@ -199,12 +205,16 @@ def get_stats_summary(db: Session = Depends(get_db)):
     
     overdue_list = crud.get_overdue_orders(db, overdue_hours=2)
     
+    payment_summary = crud.get_payment_summary(db)
+    
     return {
         "today_orders": total_today,
         "to_decorate": to_decorate,
         "chilling": chilling,
         "ready_for_pickup": ready,
         "overdue_count": len(overdue_list),
+        "pending_balance_orders": payment_summary["pending_balance_orders"],
+        "total_pending_balance": payment_summary["total_pending_balance"],
     }
 
 
@@ -303,3 +313,26 @@ def get_slot_info():
         ],
         "default_max_orders": crud.DEFAULT_MAX_ORDERS_PER_SLOT,
     }
+
+
+@app.post("/orders/{order_id}/payments", response_model=schemas.PaymentResponse, status_code=201)
+def add_payment(
+    order_id: int, payment: schemas.PaymentCreate, db: Session = Depends(get_db)
+):
+    db_payment, error = crud.create_payment(db, order_id=order_id, payment=payment)
+    if error:
+        raise HTTPException(status_code=422, detail=error)
+    return db_payment
+
+
+@app.get("/orders/{order_id}/payments", response_model=List[schemas.PaymentResponse])
+def list_payments(order_id: int, db: Session = Depends(get_db)):
+    db_order = crud.get_order(db, order_id=order_id)
+    if db_order is None:
+        raise HTTPException(status_code=404, detail="订单不存在")
+    return crud.get_payments(db, order_id=order_id)
+
+
+@app.get("/stats/payment-summary", response_model=schemas.PaymentSummaryResponse)
+def get_payment_summary(db: Session = Depends(get_db)):
+    return crud.get_payment_summary(db)

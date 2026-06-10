@@ -3,7 +3,7 @@ from sqlalchemy import func
 from datetime import datetime, timedelta, date
 from typing import List, Optional, Tuple
 from . import models, schemas
-from .models import OrderStatus, TimeSlot, TIME_SLOT_LABELS
+from .models import OrderStatus, TimeSlot, TIME_SLOT_LABELS, PaymentMethod
 
 DEFAULT_MAX_ORDERS_PER_SLOT = 3
 
@@ -117,7 +117,10 @@ def update_order(
     if "total_price" in update_data or "deposit" in update_data:
         total = update_data.get("total_price", db_order.total_price)
         deposit = update_data.get("deposit", db_order.deposit)
-        update_data["balance"] = total - deposit
+        paid_sum = db.query(func.coalesce(func.sum(models.PaymentRecord.amount), 0)).filter(
+            models.PaymentRecord.order_id == order_id
+        ).scalar() or 0
+        update_data["balance"] = total - deposit - paid_sum
     if "pickup_time_slot" in update_data:
         update_data["pickup_slot"] = _time_str_to_slot(update_data["pickup_time_slot"])
     for key, value in update_data.items():
@@ -352,3 +355,62 @@ def upsert_daily_capacity(
     db.commit()
     db.refresh(db_capacity)
     return db_capacity
+
+
+def recalc_balance(db: Session, order_id: int) -> float:
+    db_order = get_order(db, order_id)
+    if not db_order:
+        return 0.0
+    paid_sum = db.query(func.coalesce(func.sum(models.PaymentRecord.amount), 0)).filter(
+        models.PaymentRecord.order_id == order_id
+    ).scalar() or 0
+    new_balance = db_order.total_price - db_order.deposit - paid_sum
+    db_order.balance = new_balance
+    db_order.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(db_order)
+    return new_balance
+
+
+def create_payment(
+    db: Session, order_id: int, payment: schemas.PaymentCreate
+) -> Tuple[Optional[models.PaymentRecord], Optional[str]]:
+    db_order = get_order(db, order_id)
+    if not db_order:
+        return None, "订单不存在"
+    if db_order.status == OrderStatus.CANCELLED:
+        return None, "已取消订单禁止再记收款"
+    current_balance = db_order.balance
+    if payment.amount > current_balance + 0.01:
+        return None, f"超额收款：本单可收上限 ¥{current_balance:.2f}，当前尝试收取 ¥{payment.amount:.2f}"
+    db_payment = models.PaymentRecord(
+        order_id=order_id,
+        amount=payment.amount,
+        method=payment.method,
+        note=payment.note or "",
+        paid_at=datetime.utcnow(),
+    )
+    db.add(db_payment)
+    db.commit()
+    db.refresh(db_payment)
+    recalc_balance(db, order_id)
+    return db_payment, None
+
+
+def get_payments(db: Session, order_id: int) -> List[models.PaymentRecord]:
+    return db.query(models.PaymentRecord).filter(
+        models.PaymentRecord.order_id == order_id
+    ).order_by(models.PaymentRecord.paid_at.asc()).all()
+
+
+def get_payment_summary(db: Session) -> dict:
+    unsettled_orders = db.query(models.CakeOrder).filter(
+        models.CakeOrder.balance > 0,
+        models.CakeOrder.status != OrderStatus.CANCELLED,
+    ).all()
+    pending_balance_orders = len(unsettled_orders)
+    total_pending_balance = sum(o.balance for o in unsettled_orders)
+    return {
+        "pending_balance_orders": pending_balance_orders,
+        "total_pending_balance": round(total_pending_balance, 2),
+    }
